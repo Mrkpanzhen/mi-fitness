@@ -236,3 +236,11 @@ AGENT.md
 
 # Local
 token.json
+
+# Mi Health Studio private data
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.settings.json
+
+*.token.json
