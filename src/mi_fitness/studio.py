@@ -5,11 +5,13 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import secrets
 import sys
 import threading
 import webbrowser
 from datetime import date
 from http import HTTPStatus
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
@@ -43,11 +45,23 @@ def load_config(db_path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
+def save_config(db_path: Path, uid: int, token: Path) -> None:
+    if not token.is_file():
+        raise ValueError("没有找到凭证文件。请先扫码，或指定现有文件。")
+    with db_connect(db_path) as db:
+        bind(db, uid)
+        cfg = config_file(db_path)
+        temp = cfg.with_suffix(".tmp")
+        temp.write_text(json.dumps({"uid": uid, "token": str(token.resolve())}), encoding="utf-8")
+        temp.replace(cfg)
+
+
 class StudioServer(ThreadingHTTPServer):
-    def __init__(self, db_path: Path, demo: bool, port: int) -> None:
+    def __init__(self, db_path: Path, demo: bool, port: int, *, desktop_key: str = "") -> None:
         super().__init__(("127.0.0.1", port), StudioHandler)
         self.db_path = db_path
         self.demo = demo
+        self.desktop_key = desktop_key
         self.host_header = f"127.0.0.1:{self.server_port}"
         self.sync_lock = threading.Lock()
 
@@ -66,12 +80,17 @@ class StudioHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", kind + "; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        if kind == "text/html" and self._bootstrap():
+            self.send_header(
+                "Set-Cookie",
+                f"studio_desktop={self.studio.desktop_key}; HttpOnly; SameSite=Strict; Path=/",
+            )
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header(
             "Content-Security-Policy",
             "default-src 'none'; script-src 'self'; style-src 'self'; "
-            "connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+            "connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
         )
         self.end_headers()
         self.wfile.write(data)
@@ -79,12 +98,41 @@ class StudioHandler(BaseHTTPRequestHandler):
     def as_json(self, status: int, result: dict) -> None:
         self.respond(status, "application/json", json.dumps(result, ensure_ascii=False).encode())
 
+    def _bootstrap(self) -> bool:
+        url = urlsplit(self.path)
+        value = parse_qs(url.query).get("desktop", [""])[0]
+        return bool(
+            self.studio.desktop_key
+            and self.command == "GET"
+            and url.path == "/"
+            and value.isascii()
+            and secrets.compare_digest(value, self.studio.desktop_key)
+        )
+
+    def _desktop_authorized(self) -> bool:
+        if not self.studio.desktop_key or self._bootstrap():
+            return True
+        cookie = SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie", ""))
+        except CookieError:
+            return False
+        value = cookie.get("studio_desktop")
+        return bool(
+            value
+            and value.value.isascii()
+            and secrets.compare_digest(value.value, self.studio.desktop_key)
+        )
+
     def allowed(self) -> bool:
         origin = self.headers.get("Origin")
         if self.headers.get("Host") != self.studio.host_header or (
             origin is not None and origin != f"http://{self.studio.host_header}"
         ):
             self.as_json(HTTPStatus.FORBIDDEN, {"error": "只接受本机同源请求。"})
+            return False
+        if not self._desktop_authorized():
+            self.as_json(HTTPStatus.FORBIDDEN, {"error": "请从桌面客户端打开。"})
             return False
         return True
 
@@ -196,19 +244,10 @@ def main(argv: list[str] | None = None) -> int:
         with db_connect(path) as db:
             if args.cmd == "serve" and args.demo:
                 demo_data(db)
-            if args.cmd == "configure":
-                if not args.token.is_file():
-                    raise ValueError("没有找到凭证文件。请先扫码，或指定现有文件。")
-                bind(db, args.uid)
-                cfg = config_file(path)
-                temp = cfg.with_suffix(".tmp")
-                temp.write_text(
-                    json.dumps({"uid": args.uid, "token": str(args.token.resolve())}),
-                    encoding="utf-8",
-                )
-                temp.replace(cfg)
-                emit({"configured": True})
-                return 0
+        if args.cmd == "configure":
+            save_config(path, args.uid, args.token)
+            emit({"configured": True})
+            return 0
         if args.cmd == "sync":
             config = load_config(path)
             if not config:

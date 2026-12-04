@@ -66,6 +66,21 @@
         </div>
         <div id="sync-progress" aria-live="polite" class="subtle"></div>
         <ul id="warnings" hidden></ul>
+        <div id="desktop-connect" class="connection" hidden>
+          <h3>连接小米运动健康</h3>
+          <p class="subtle">凭证只存本机。请在小米运动健康中把个人数据共享给登录用的账号，再选你自己的记录。</p>
+          <div class="sync-actions">
+            <button id="desktop-scan" class="primary">在客户端扫码</button>
+            <button id="desktop-token" class="secondary">选择已有凭证</button>
+          </div>
+          <p id="desktop-status" role="status" class="subtle"></p>
+          <img id="desktop-qr" class="login-qr" alt="小米登录二维码" width="190" height="190" hidden>
+          <div id="desktop-owner" class="sync-actions" hidden>
+            <label for="desktop-members">选择本人共享记录</label>
+            <select id="desktop-members"></select>
+            <button id="desktop-confirm" class="primary">确认连接</button>
+          </div>
+        </div>
         <div id="connection-guide" class="connection">
           <h3>首次连接</h3>
           <p>在小米运动健康里把你自己的记录共享给用于查询的账号。可复用已有的小米登录凭证；没有的话，在项目目录运行下面第一条命令并扫码。用第二条查看共享列表，只选你自己的 UID。</p>

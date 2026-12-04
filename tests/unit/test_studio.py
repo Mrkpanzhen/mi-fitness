@@ -146,3 +146,74 @@ def test_local_server_assets_report_and_origin_guard(tmp_path):
         finally:
             server.shutdown()
             worker.join(5)
+
+
+def test_desktop_server_requires_a_private_launch_session(tmp_path):
+    from http.cookiejar import CookieJar
+    from urllib.request import HTTPCookieProcessor, build_opener
+
+    database = tmp_path / "demo.sqlite3"
+    with db_connect(database) as db:
+        demo_data(db)
+    with StudioServer(database, True, 0, desktop_key="temporary-test-key") as server:
+        url = f"http://{server.host_header}"
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            with pytest.raises(HTTPError) as rejected:
+                urlopen(url + "/api/report", timeout=5)
+            assert rejected.value.code == 403
+            with pytest.raises(HTTPError) as rejected:
+                urlopen(url + "/?desktop=incorrect", timeout=5)
+            assert rejected.value.code == 403
+            opener = build_opener(HTTPCookieProcessor(CookieJar()))
+            with opener.open(url + "/?desktop=temporary-test-key", timeout=5) as response:
+                cookie = response.headers.get("Set-Cookie", "")
+                assert "SameSite=Strict" in cookie
+                assert "HttpOnly" in cookie
+            with opener.open(url + "/api/report", timeout=5) as response:
+                assert json.load(response)["demo"] is True
+        finally:
+            server.shutdown()
+            worker.join(5)
+
+
+def test_desktop_bridge_never_selects_for_owner(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from mi_fitness import MiHealthClient
+    from mi_fitness.studio import load_config
+    from mi_fitness.studio_desktop import AccountBridge
+
+    class Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        @staticmethod
+        async def get_relatives():
+            return [
+                SimpleNamespace(relative_uid=10, relative_note="test one"),
+                SimpleNamespace(relative_uid=20, relative_note="test two"),
+            ]
+
+    monkeypatch.setattr(MiHealthClient, "from_token", lambda path: Client())
+    database = tmp_path / "health.sqlite3"
+    token = tmp_path / "fake.json"
+    token.write_text("{}", encoding="utf-8")
+    origin = "http://127.0.0.1:9999"
+    bridge = AccountBridge(database, origin, False)
+    monkeypatch.setattr(bridge, "_trusted", lambda: True)
+    import asyncio
+
+    asyncio.run(bridge._read_members(token))
+    assert bridge.account_state()["phase"] == "choose"
+    assert load_config(database) == {}
+    assert bridge.confirm_owner("30")["ok"] is False
+    assert load_config(database) == {}
+    assert bridge.confirm_owner("20")["ok"] is True
+    assert load_config(database)["uid"] == 20
+    owner = AccountBridge(database, origin, True)
+    assert owner.confirm_owner("20")["ok"] is False

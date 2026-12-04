@@ -242,3 +242,5 @@ token.json
 *.sqlite3-wal
 *.sqlite3-shm
 *.settings.json
+
+*.token.json

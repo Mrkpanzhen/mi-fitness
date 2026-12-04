@@ -96,7 +96,8 @@ function render() {
     : (r.configured ? "已在本机配置小米账号。" : "还没有配置小米账号。") +
       (r.last_sync ? " 上次同步：" + formatTime(new Date(r.last_sync).getTime()) : "");
   $("#run-sync").disabled = r.demo || !r.configured || $("#run-sync").dataset.busy === "1";
-  $("#connection-guide").hidden = r.demo || r.configured;
+  $("#connection-guide").hidden = r.demo || r.configured || desktop;
+  $("#desktop-connect").hidden = r.demo || !desktop;
   const warnings = $("#warnings");
   warnings.replaceChildren(...r.sync_warnings.map(({metric,reason}) => {
     const li = document.createElement("li"); li.textContent = (labels[metric] || metric) + "：" + reason; return li;
@@ -252,3 +253,77 @@ $("#run-sync").addEventListener("click",async()=>{
 state.end = absDate(new Date());
 $("#date").value = state.end;
 refresh();
+
+
+let desktop = false, desktopPoll = 0, shownPhase = "";
+const wakeDesktop = () => {
+  if (desktop || !window.pywebview?.api) return;
+  desktop = true;
+  $("#connection-guide").hidden = true;
+  refresh();
+};
+window.addEventListener("pywebviewready", wakeDesktop);
+wakeDesktop();
+const desktopMode = new URLSearchParams(location.search).get("section");
+if (location.search.includes("desktop=")) history.replaceState(null, "", "/");
+if (desktopMode === "sync") setPage("sync");
+
+function showAccount(result) {
+  const message = $("#desktop-status"), qr = $("#desktop-qr"), owner = $("#desktop-owner");
+  const busy = ["loading","scan","saving"].includes(result.phase);
+  $("#desktop-scan").disabled = busy;
+  $("#desktop-token").disabled = busy;
+  qr.hidden = result.phase !== "scan";
+  owner.hidden = result.phase !== "choose";
+  message.textContent = result.message || ({
+    loading:"正在连接小米，请稍候…", scan:"请用手机的小米运动健康扫码，按手机提示确认。",
+    choose:"请选择你自己的记录，不要选其他亲友。", complete:"已连接。现在可以点击「开始同步」。",
+    saving:"正在保存本机连接…",
+  })[result.phase] || "";
+  if (!qr.hidden && qr.getAttribute("src") !== result.qr) qr.src = result.qr;
+  if (qr.hidden) qr.removeAttribute("src");
+  if (!owner.hidden && shownPhase !== "choose") {
+    $("#desktop-members").replaceChildren(new Option("请选择",""), ...result.members.map(
+      ({uid,label}) => new Option(label + "（UID " + uid + "）", uid)
+    ));
+  }
+  shownPhase = result.phase;
+  return busy;
+}
+async function pollAccount() {
+  clearTimeout(desktopPoll);
+  try {
+    if (showAccount(await window.pywebview.api.account_state())) {
+      desktopPoll = setTimeout(pollAccount, 950);
+    }
+  } catch (_) {
+    showAccount({phase:"error",message:"无法检查连接状态，请重试。"});
+  }
+}
+async function beginAccount(call) {
+  $("#desktop-scan").disabled = true;
+  $("#desktop-token").disabled = true;
+  $("#desktop-status").textContent = "正在准备…";
+  try {
+    await window.pywebview.api[call]();
+    await pollAccount();
+  } catch (_) {
+    showAccount({phase:"error",message:"无法启动连接，请重试。"});
+  }
+}
+$("#desktop-scan").addEventListener("click",() => beginAccount("start_qr"));
+$("#desktop-token").addEventListener("click",() => beginAccount("choose_token"));
+$("#desktop-confirm").addEventListener("click",async () => {
+  const choice = $("#desktop-members").value;
+  if (!choice) {$("#desktop-status").textContent = "请先选择你自己的共享记录。"; return;}
+  const button = $("#desktop-confirm");
+  button.disabled = true;
+  try {
+    const result = await window.pywebview.api.confirm_owner(choice);
+    if (!result.ok) {showAccount({phase:"error",message:result.message}); return;}
+    showAccount({phase:"complete"});
+    await refresh();
+  } catch (_) {
+    showAccount({phase:"error",message:"无法保存连接，请重试。"});
+  } finally {button.disabled = false;}
+});
