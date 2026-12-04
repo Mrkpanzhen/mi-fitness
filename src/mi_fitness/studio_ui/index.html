@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>脉间 · 健康仪表盘</title>
+<link rel="stylesheet" href="/studio.css">
+<script src="/studio.js" defer></script>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand"><span class="brandmark" data-icon="pulse"></span><div><strong>脉间</strong><small>MI HEALTH STUDIO</small></div></div>
+    <nav aria-label="页面导航">
+      <button data-section="overview" aria-current="page"><span data-icon="bars"></span>数据总览</button>
+      <button data-section="sleep"><span data-icon="sleep"></span>睡眠</button>
+      <button data-section="steps"><span data-icon="steps"></span>活动</button>
+      <button data-section="heart"><span data-icon="heart"></span>心率</button>
+      <button data-section="sync"><span data-icon="sync"></span>数据同步</button>
+    </nav>
+    <p class="privacy"><span data-icon="lock"></span>仅存于本机</p>
+  </aside>
+  <main>
+    <header class="hero">
+      <div><h1 id="title">健康总览</h1><p id="subtitle">把每天的变化，连成一条看得懂的线。</p></div>
+      <div class="actions">
+        <div class="local"><i></i>本地运行<span id="demo" hidden>演示数据</span></div>
+        <input id="date" aria-label="截至日期" type="date">
+        <button id="open-sync" class="primary"><span data-icon="sync"></span>数据同步</button>
+      </div>
+    </header>
+    <div class="workspace">
+      <div role="status" id="status" class="status" hidden></div>
+      <section id="dashboard" aria-busy="true">
+        <section id="kpis" class="kpis" aria-label="当日指标"></section>
+        <div class="panels">
+          <section class="surface trends">
+            <div class="panel-head">
+              <h2><span data-icon="trend"></span>近期趋势</h2>
+              <div class="segmented" aria-label="时间范围">
+                <button data-days="7" aria-pressed="true">7天</button>
+                <button data-days="30" aria-pressed="false">30天</button>
+                <button data-days="90" aria-pressed="false">90天</button>
+              </div>
+            </div>
+            <div class="legend"><span></span><label for="metric" class="sr-only">趋势指标</label><select id="metric"></select></div>
+            <div id="chart" class="chart"></div>
+            <p id="chart-note" class="micro"></p>
+          </section>
+          <section id="insight" class="surface insight"></section>
+        </div>
+        <section class="surface records">
+          <h2><span data-icon="calendar"></span>最近记录</h2>
+          <div class="table-scroll"><table><thead id="record-head"></thead><tbody id="record-body"></tbody></table></div>
+        </section>
+      </section>
+      <section id="sync-view" class="surface sync-view" hidden>
+        <div class="sync-mark" data-icon="lock"></div>
+        <h2>同步你的健康历史</h2>
+        <p>数据从小米运动健康读取，保存在这台电脑的 SQLite 数据库中。演示和真实记录使用不同的库。</p>
+        <p id="sync-state" class="subtle"></p>
+        <div class="sync-actions">
+          <label for="sync-days">同步范围</label>
+          <select id="sync-days"><option value="7">最近 7 天</option><option value="30" selected>最近 30 天</option><option value="90">最近 90 天</option><option value="365">最近 365 天</option></select>
+          <button id="run-sync" class="primary"><span data-icon="sync"></span>开始同步</button>
+        </div>
+        <div id="sync-progress" aria-live="polite" class="subtle"></div>
+        <ul id="warnings" hidden></ul>
+        <div id="connection-guide" class="connection">
+          <h3>首次连接</h3>
+          <p>在小米运动健康里把你自己的记录共享给用于查询的账号。可复用已有的小米登录凭证；没有的话，在项目目录运行下面第一条命令并扫码。用第二条查看共享列表，只选你自己的 UID。</p>
+          <pre>uv run --extra cli mi-fitness qr-login --token "%LOCALAPPDATA%\MiHealthStudio\token.json"
+uv run mi-fitness relatives --token "%LOCALAPPDATA%\MiHealthStudio\token.json"
+uv run mi-fitness-studio configure --uid 你的UID --token "%LOCALAPPDATA%\MiHealthStudio\token.json"</pre>
+          <p class="micro">以上是 Windows 命令提示符示例；在 PowerShell 里请将 <code>%LOCALAPPDATA%</code> 换成 <code>$env:LOCALAPPDATA</code>。不要发送或提交凭证文件。</p>
+        </div>
+        <div class="connection"><h3>供本地 agent 读取</h3><pre>uv run mi-fitness-studio query --days 30</pre><p class="micro">输出 JSON；也可用 SQLite 的只读模式查询 <code>daily_metrics</code> 和 <code>measurement_events</code>。</p></div>
+      </section>
+      <footer>设备记录仅供个人观察 · 数据日期按北京时间（UTC+8）</footer>
+    </div>
+  </main>
+</div>
+</body>
+</html>

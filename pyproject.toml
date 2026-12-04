@@ -24,6 +24,7 @@ Repository = "https://github.com/wenxixixi-miao/mi-fitness.git"
 mi-fitness = "mi_fitness.cli:main"
 mi-fitness-login = "mi_fitness.cli:main"
 mi-fitness-mcp = "mi_fitness.mcp_server:main"
+mi-fitness-studio = "mi_fitness.studio:main"
 
 [dependency-groups]
 dev = [
